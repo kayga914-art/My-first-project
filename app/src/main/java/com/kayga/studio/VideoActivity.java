@@ -35,7 +35,7 @@ public class VideoActivity extends Activity {
     private LinearLayout timeline, panel;
     private int selected;
     private String tool = "Trim";
-    private Transformer transformer;
+    private VideoExporter.Job job;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -283,7 +283,7 @@ public class VideoActivity extends Activity {
     }
 
     private void export(boolean audioOnly) {
-        if (transformer != null) return;
+        if (job != null) return;
         if (player != null) player.pause();
         releasePlayer();
         File out = new File(getCacheDir(), audioOnly ? "export.m4a" : "export.mp4");
@@ -294,17 +294,17 @@ public class VideoActivity extends Activity {
         dialog.show();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Runnable finished = () -> {
-            transformer = null;
+            job = null;
             dialog.dismiss();
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             preview();
         };
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
-            if (transformer != null) transformer.cancel();
+            if (job != null) job.cancel();
             finished.run();
         });
         try {
-            transformer = VideoExporter.start(this, project.dir, data, audioOnly, out, new Transformer.Listener() {
+            job = VideoExporter.start(this, project.dir, data, audioOnly, out, new Transformer.Listener() {
                 @Override public void onCompleted(Composition c, ExportResult r) {
                     finished.run();
                     save(out, audioOnly ? "audio/mp4" : "video/mp4", audioOnly ? ".m4a" : ".mp4");
@@ -321,11 +321,10 @@ public class VideoActivity extends Activity {
             return;
         }
         main.post(new Runnable() {
-            final ProgressHolder progress = new ProgressHolder();
             public void run() {
-                if (transformer == null) return;
-                if (transformer.getProgress(progress) == Transformer.PROGRESS_STATE_AVAILABLE)
-                    bar.setProgress(progress.progress);
+                if (job == null) return;
+                int p = job.progress();
+                if (p >= 0) bar.setProgress(p);
                 main.postDelayed(this, 500);
             }
         });
@@ -345,8 +344,8 @@ public class VideoActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (transformer != null) transformer.cancel();
-        transformer = null;
+        if (job != null) job.cancel();
+        job = null;
         super.onDestroy();
     }
 }

@@ -102,21 +102,9 @@ final class VideoExporter {
         List<EditedMediaItem> items = new ArrayList<>();
         for (int i = 0; i < clips.length(); i++) {
             JSONObject c = clips.getJSONObject(i);
-            MediaItem media = new MediaItem.Builder()
-                    .setUri(Uri.fromFile(new File(dir, c.getString("file"))))
-                    .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(c.getLong("start")).setEndPositionMs(c.getLong("end")).build())
-                    .build();
-            float speed = (float) c.optDouble("speed", 1);
+            MediaItem media = media(dir, c);
             List<AudioProcessor> audio = new ArrayList<>();
             List<Effect> video = new ArrayList<>(effects(project, c));
-            if (speed != 1f) {
-                SonicAudioProcessor sonic = new SonicAudioProcessor();
-                sonic.setSpeed(speed);
-                sonic.setPitch(1f);
-                audio.add(sonic);
-                video.add(0, new SpeedChangeEffect(speed));
-            }
             int vol = c.optInt("volume", 100);
             if (vol != 100) audio.add(volume(vol / 100f));
             items.add(new EditedMediaItem.Builder(media).setRemoveVideo(audioOnly)
@@ -139,14 +127,126 @@ final class VideoExporter {
         return b.build();
     }
 
+    /**
+     * An export in progress. Clips with a changed speed are first rendered one at a time, because the
+     * speed effect only times frames correctly for a clip that starts at zero. Then all are joined.
+     * Must be used on the main thread.
+     */
+    static final class Job {
+        private final Context context;
+        private final File dir, out;
+        private final JSONObject project;
+        private final boolean audioOnly;
+        private final Transformer.Listener listener;
+        private final List<File> temps = new ArrayList<>();
+        private Transformer current;
+        private int next, done, total = 1;
+        private boolean cancelled;
+
+        private Job(Context context, File dir, JSONObject project, boolean audioOnly, File out,
+                    Transformer.Listener listener) throws JSONException {
+            this.context = context;
+            this.dir = dir;
+            this.out = out;
+            this.audioOnly = audioOnly;
+            this.listener = listener;
+            this.project = new JSONObject(project.toString());
+            JSONArray clips = this.project.getJSONArray("clips");
+            for (int i = 0; i < clips.length(); i++)
+                if (clips.getJSONObject(i).optDouble("speed", 1) != 1) total++;
+        }
+
+        private Transformer build(Transformer.Listener l) {
+            Transformer.Builder b = new Transformer.Builder(context)
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(l);
+            if (!audioOnly) b.setVideoMimeType(MimeTypes.VIDEO_H264);
+            return b.build();
+        }
+
+        private void step() throws JSONException, IOException {
+            JSONArray clips = project.getJSONArray("clips");
+            while (next < clips.length() && clips.getJSONObject(next).optDouble("speed", 1) == 1) next++;
+            if (next == clips.length()) {
+                current = build(new Transformer.Listener() {
+                    @Override public void onCompleted(Composition c, ExportResult r) {
+                        clean();
+                        listener.onCompleted(c, r);
+                    }
+                    @Override public void onError(Composition c, ExportResult r, ExportException e) {
+                        clean();
+                        listener.onError(c, r, e);
+                    }
+                });
+                current.start(composition(dir, project, audioOnly), out.getPath());
+                return;
+            }
+            JSONObject clip = clips.getJSONObject(next);
+            File temp = File.createTempFile("speed", ".mp4", context.getCacheDir());
+            temps.add(temp);
+            temp.delete();
+            current = build(new Transformer.Listener() {
+                @Override public void onCompleted(Composition c, ExportResult r) {
+                    if (cancelled) return;
+                    try {
+                        long d = duration(temp);
+                        clip.put("file", temp.getAbsolutePath()).put("start", 0).put("end", d).put("speed", 1);
+                        done++;
+                        step();
+                    } catch (Exception e) {
+                        clean();
+                        listener.onError(c, r, ExportException.createForUnexpected(e));
+                    }
+                }
+                @Override public void onError(Composition c, ExportResult r, ExportException e) {
+                    clean();
+                    listener.onError(c, r, e);
+                }
+            });
+            float speed = (float) clip.getDouble("speed");
+            SonicAudioProcessor sonic = new SonicAudioProcessor();
+            sonic.setSpeed(speed);
+            sonic.setPitch(1f);
+            EditedMediaItem item = new EditedMediaItem.Builder(media(dir, clip))
+                    .setRemoveVideo(audioOnly)
+                    .setEffects(new Effects(ImmutableList.of(sonic),
+                            audioOnly ? ImmutableList.of() : ImmutableList.of(new SpeedChangeEffect(speed))))
+                    .build();
+            current.start(item, temp.getPath());
+        }
+
+        private void clean() {
+            for (File f : temps) f.delete();
+        }
+
+        void cancel() {
+            cancelled = true;
+            if (current != null) current.cancel();
+            clean();
+        }
+
+        /** Overall percentage, or -1 while unknown. */
+        int progress() {
+            ProgressHolder h = new ProgressHolder();
+            if (current == null || current.getProgress(h) != Transformer.PROGRESS_STATE_AVAILABLE) return -1;
+            return (done * 100 + h.progress) / total;
+        }
+    }
+
+    private static MediaItem media(File dir, JSONObject c) throws JSONException {
+        String name = c.getString("file");
+        File f = name.startsWith("/") ? new File(name) : new File(dir, name);
+        return new MediaItem.Builder()
+                .setUri(Uri.fromFile(f))
+                .setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(c.getLong("start")).setEndPositionMs(c.getLong("end")).build())
+                .build();
+    }
+
     /** Must be called on the main thread. */
-    static Transformer start(Context context, File dir, JSONObject project, boolean audioOnly, File out,
-                             Transformer.Listener listener) throws JSONException {
-        Transformer.Builder b = new Transformer.Builder(context)
-                .setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(listener);
-        if (!audioOnly) b.setVideoMimeType(MimeTypes.VIDEO_H264);
-        Transformer t = b.build();
-        t.start(composition(dir, project, audioOnly), out.getPath());
-        return t;
+    static Job start(Context context, File dir, JSONObject project, boolean audioOnly, File out,
+                     Transformer.Listener listener) throws JSONException, IOException {
+        Job job = new Job(context, dir, project, audioOnly, out, listener);
+        job.step();
+        return job;
     }
 }
