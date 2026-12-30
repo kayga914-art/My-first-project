@@ -79,6 +79,8 @@ fun AnimationSettings(prefs: Prefs) {
                 Text(label)
             }
         }
+        var chatty by remember { mutableStateOf(prefs.chatty) }
+        Toggle(prefs.tr("Kaligiis ha hadlo (qoraal yar)", "Let it speak up by itself (short text)"), chatty) { chatty = it; prefs.chatty = it }
         Pet(Modifier.fillMaxWidth().height(220.dp))
     }
 }

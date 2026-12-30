@@ -153,7 +153,11 @@ class Assistant(private val context: Context, private val scope: CoroutineScope)
             try {
                 val wav = recorder.record()
                 listening = false
-                if (wav.size <= 44) return@launch
+                if (wav.size <= 44) {
+                    status = ""
+                    PetController.perform(Act.IDLE, now(), 1000)
+                    return@launch
+                }
                 val history = messages.toList()
                 ask(spoken = true) { Gemini.chat(key, prefs.model, prefs.petName, history, null, wav) }
             } catch (e: CancellationException) {

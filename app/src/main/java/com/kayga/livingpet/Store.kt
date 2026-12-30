@@ -67,6 +67,9 @@ class Prefs(context: Context) {
     var cloudVoice: Boolean
         get() = p.getBoolean("cloudVoice", true)
         set(v) = p.edit().putBoolean("cloudVoice", v).apply()
+    var chatty: Boolean
+        get() = p.getBoolean("chatty", true)
+        set(v) = p.edit().putBoolean("chatty", v).apply()
     var model: String
         get() = p.getString("model", Gemini.CHAT_MODEL)!!
         set(v) = p.edit().putString("model", v.ifBlank { Gemini.CHAT_MODEL }).apply()

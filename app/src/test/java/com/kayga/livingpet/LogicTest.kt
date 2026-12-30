@@ -31,6 +31,20 @@ class LogicTest {
         assertEquals(Reply("Plain answer"), Reply.parse("Plain answer"))
     }
 
+    @Test fun petMovesByItself() {
+        val random = kotlin.random.Random(1)
+        var walks = 0
+        var last = PetController.act
+        PetController.energy = 1
+        PetController.perform(Act.IDLE, 100_000, 100)
+        for (now in 100_000L..160_000L step 100) {
+            PetController.tick(now, random)
+            if (PetController.act == Act.WALK && last != Act.WALK) walks++
+            last = PetController.act
+        }
+        org.junit.Assert.assertTrue("only $walks walks in a minute", walks >= 4)
+    }
+
     @Test fun petWakesWhenTouched() {
         PetController.perform(Act.SLEEP, 1000)
         PetController.touched(2000)

@@ -43,5 +43,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk LIVING-PET-AI.apk
-          gh release create "pet-v0.1.${{ github.run_number }}" LIVING-PET-AI.apk shots/*.png --target "$GITHUB_SHA" --latest=false \
+          gh release create "pet-v0.1.${{ github.run_number }}" LIVING-PET-AI.apk shots/*.png shots/positions.txt --target "$GITHUB_SHA" --latest=false \
             --title "LIVING PET AI 0.1.${{ github.run_number }}" --notes "Soo dejiso LIVING-PET-AI.apk, fur, kadib riix Install."

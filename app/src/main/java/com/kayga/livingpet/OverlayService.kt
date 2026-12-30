@@ -1,6 +1,13 @@
 package com.kayga.livingpet
 
 import android.app.Notification
+import kotlin.random.Random
+import java.util.Calendar
+import android.widget.TextView
+import android.os.PowerManager
+import android.os.BatteryManager
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Color
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -28,20 +35,98 @@ class OverlayService : Service() {
     private val windows by lazy { getSystemService(WindowManager::class.java) }
     private val handler = Handler(Looper.getMainLooper())
     private var dragging = false
+    private var bubble: TextView? = null
+    private var walkStarted = 0L
+    private var targetX = 0
+    private var targetY = 0
+    private var nextWords = 0L
+    private var hideWords = 0L
 
     private val walker = object : Runnable {
         override fun run() {
             val v = view ?: return
             v.visibility = if (appOpen) View.GONE else View.VISIBLE
-            if (!appOpen && !dragging && PetController.act == Act.WALK) {
-                val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
-                params.x += PetController.direction * (2 * resources.displayMetrics.density).toInt().coerceAtLeast(2)
-                if (params.x <= 0) { params.x = 0; PetController.direction = 1 }
-                if (params.x >= maxX) { params.x = maxX; PetController.direction = -1 }
-                windows.updateViewLayout(v, params)
+            val now = SystemClock.uptimeMillis()
+            val awake = getSystemService(PowerManager::class.java).isInteractive
+            if (appOpen || !awake) hideBubble()
+            else {
+                // The view also ticks, but this keeps the pet deciding even if a frame is not drawn.
+                PetController.tick(now)
+                v.invalidate()
+                if (!dragging && PetController.act == Act.WALK) wander(v)
+                talk(now)
             }
             handler.postDelayed(this, 30)
         }
+    }
+
+    /** Each walk goes to a new random spot, anywhere on the screen. */
+    private fun wander(v: View) {
+        val screen = resources.displayMetrics
+        val maxX = (screen.widthPixels - params.width).coerceAtLeast(1)
+        val maxY = (screen.heightPixels - params.height - (80 * screen.density).toInt()).coerceAtLeast(1)
+        if (walkStarted != PetController.since) {
+            walkStarted = PetController.since
+            targetX = Random.nextInt(maxX)
+            targetY = maxY / 8 + Random.nextInt(maxY * 7 / 8 + 1)
+        }
+        val step = (3 * screen.density).toInt().coerceAtLeast(2)
+        val dx = targetX - params.x
+        if (abs(dx) > step) PetController.direction = if (dx > 0) 1 else -1
+        params.x += dx.coerceIn(-step, step)
+        params.y += (targetY - params.y).coerceIn(-step, step)
+        windows.updateViewLayout(v, params)
+        moveBubble()
+    }
+
+    /** Now and then the pet says something without being asked. */
+    private fun talk(now: Long) {
+        if (bubble != null && now > hideWords) hideBubble()
+        val prefs = Prefs(this)
+        if (!prefs.chatty || now < nextWords || PetController.act == Act.SLEEP) return
+        nextWords = now + 25_000L + Random.nextInt(25_000)
+        hideWords = now + 5000
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        showBubble(Phrases.pick(prefs.language, hour, battery, Random.Default))
+        PetController.feel(Mood.HAPPY, now, 5000)
+    }
+
+    private fun showBubble(words: String) {
+        hideBubble()
+        val dp = resources.displayMetrics.density
+        val view = TextView(this).apply {
+            text = words
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            maxWidth = (200 * dp).toInt()
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+            background = GradientDrawable().apply { setColor(0xFF3B2C9E.toInt()); cornerRadius = 16 * dp }
+        }
+        // Not touchable, and see-through enough that Android lets touches pass to the app below.
+        val place = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; alpha = 0.8f }
+        view.layoutParams = place
+        bubble = view
+        windows.addView(view, place)
+        moveBubble()
+    }
+
+    private fun moveBubble() {
+        val view = bubble ?: return
+        val place = view.layoutParams as WindowManager.LayoutParams
+        place.x = params.x
+        place.y = (params.y - (48 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+        windows.updateViewLayout(view, place)
+    }
+
+    private fun hideBubble() {
+        bubble?.let { windows.removeView(it) }
+        bubble = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -133,11 +218,13 @@ class OverlayService : Service() {
         }
         windows.addView(pet, params)
         view = pet
+        nextWords = SystemClock.uptimeMillis() + 4000
         handler.post(walker)
     }
 
     private fun removePet() {
         handler.removeCallbacks(walker)
+        hideBubble()
         view?.let { windows.removeView(it) }
         view = null
     }

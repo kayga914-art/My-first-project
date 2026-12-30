@@ -32,7 +32,8 @@ object PetController {
     }
 
     private fun defaultLength(a: Act) = when (a) {
-        Act.SLEEP, Act.LISTEN, Act.THINK -> Long.MAX_VALUE
+        Act.LISTEN, Act.THINK -> Long.MAX_VALUE
+        Act.SLEEP -> 60_000L
         Act.JUMP -> 1400L
         Act.WALK -> 4000L
         Act.DANCE, Act.PLAY -> 5000L
@@ -43,18 +44,20 @@ object PetController {
         if (lastTouch == 0L) lastTouch = now
         if (now > moodUntil) mood = Mood.NEUTRAL
         if (now < until) return
-        // Nobody has touched the pet for a long time: it takes a nap.
-        if (energy < 2 && now - lastTouch > 180_000) {
-            perform(Act.SLEEP, now, 40_000)
+        // Left alone for a long time: a short nap, then back to playing.
+        if (energy < 2 && now - lastTouch > 420_000) {
+            perform(Act.SLEEP, now, 20_000)
             lastTouch = now
             return
         }
-        val busy = when (energy) { 0 -> 15; 2 -> 65; else -> 40 }
-        if (random.nextInt(100) >= busy) {
-            perform(Act.IDLE, now, 2000L + random.nextInt(3000))
+        val busy = when (energy) { 0 -> 35; 2 -> 95; else -> 80 }
+        // Always rest a moment between two activities.
+        if (act != Act.IDLE || random.nextInt(100) >= busy) {
+            perform(Act.IDLE, now, if (energy == 0) 3000L + random.nextInt(3000) else 700L + random.nextInt(900))
         } else {
-            val next = listOf(Act.WALK, Act.WALK, Act.JUMP, Act.SIT, Act.PLAY, Act.DANCE).random(random)
+            val next = listOf(Act.WALK, Act.WALK, Act.WALK, Act.WALK, Act.JUMP, Act.DANCE, Act.PLAY, Act.SIT).random(random)
             if (next == Act.WALK) direction = if (random.nextBoolean()) 1 else -1
+            if (next == Act.DANCE || next == Act.PLAY || next == Act.JUMP) feel(Mood.HAPPY, now, 4000)
             perform(next, now)
         }
     }
