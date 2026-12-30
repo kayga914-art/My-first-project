@@ -55,7 +55,7 @@ object PetController {
         if (act != Act.IDLE || random.nextInt(100) >= busy) {
             perform(Act.IDLE, now, if (energy == 0) 3000L + random.nextInt(3000) else 700L + random.nextInt(900))
         } else {
-            val next = listOf(Act.WALK, Act.WALK, Act.WALK, Act.WALK, Act.JUMP, Act.DANCE, Act.PLAY, Act.SIT).random(random)
+            val next = listOf(Act.WALK, Act.WALK, Act.WALK, Act.WALK, Act.WALK, Act.WALK, Act.JUMP, Act.DANCE, Act.PLAY, Act.SIT).random(random)
             if (next == Act.WALK) direction = if (random.nextBoolean()) 1 else -1
             if (next == Act.DANCE || next == Act.PLAY || next == Act.JUMP) feel(Mood.HAPPY, now, 4000)
             perform(next, now)

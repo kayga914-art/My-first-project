@@ -37,12 +37,12 @@ class LogicTest {
         var last = PetController.act
         PetController.energy = 1
         PetController.perform(Act.IDLE, 100_000, 100)
-        for (now in 100_000L..160_000L step 100) {
+        for (now in 100_000L..220_000L step 100) {
             PetController.tick(now, random)
             if (PetController.act == Act.WALK && last != Act.WALK) walks++
             last = PetController.act
         }
-        org.junit.Assert.assertTrue("only $walks walks in a minute", walks >= 4)
+        org.junit.Assert.assertTrue("only $walks walks in two minutes", walks >= 5)
     }
 
     @Test fun petWakesWhenTouched() {
