@@ -57,7 +57,7 @@ fun HomeScreen(prefs: Prefs, go: (Screen) -> Unit) {
         Text(prefs.tr("Marka hore ogolow 'Appear on top', ku soo noqo, oo mar kale riix. Taabo: falcelin · Laba jeer: cod · Hayn dheer: hurdo · Jiid: dhaqaaji.",
             "First allow 'Appear on top', come back, press again. Tap: react · Double tap: voice · Hold: sleep · Drag: move."), fontSize = 12.sp)
         val items = listOf(
-            Screen.PET to prefs.tr("Xayawaanka 3D", "3D Pet"), Screen.CHAT to prefs.tr("Sheeko qoraal", "AI Chat"),
+            Screen.PET to prefs.tr("Qolka ciyaarta", "Pet room"), Screen.CHAT to prefs.tr("Sheeko qoraal", "AI Chat"),
             Screen.VOICE to prefs.tr("Cod", "Voice"), Screen.GAMES to prefs.tr("Ciyaaro", "Games"),
             Screen.PET_SETTINGS to prefs.tr("Xayawaanka", "Pet settings"), Screen.LANGUAGE to prefs.tr("Luqadda", "Language"),
             Screen.ANIMATION to prefs.tr("Dhaqdhaqaaqa", "Animation"), Screen.PRIVACY to prefs.tr("Asturnaanta", "Privacy"),
